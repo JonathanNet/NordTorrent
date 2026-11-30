@@ -1,6 +1,7 @@
 mod api;
 mod auth;
 mod config;
+mod create_torrent;
 mod discovery;
 mod downloads;
 mod error;

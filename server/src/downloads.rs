@@ -33,6 +33,23 @@ pub struct DownloadBrowserEntry {
     pub path: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateEntry {
+    pub name: String,
+    pub path: String,
+    /// "dir" or "file".
+    pub kind: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateBrowser {
+    pub path: String,
+    pub display_path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<CreateEntry>,
+}
+
 #[derive(Debug, Clone)]
 pub struct DownloadFolders {
     base: PathBuf,
@@ -124,6 +141,80 @@ impl DownloadFolders {
             path: relative,
             entries,
         })
+    }
+
+    /// Lists files and folders for the torrent creator. Dotfiles are hidden,
+    /// matching what the creator can include when `ignore_dotfiles` is on.
+    pub fn browse_entries(
+        &self,
+        requested: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<CreateBrowser, String> {
+        let relative = normalize_relative(requested.unwrap_or(""))?;
+        let directory = self.resolve_relative(&relative)?;
+        let needle = query.unwrap_or("").trim().to_lowercase();
+        let mut entries = Vec::new();
+        let read_dir = fs::read_dir(&directory)
+            .map_err(|err| format!("Kunne ikke læse downloadmappen: {err}"))?;
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
+                continue;
+            }
+            let Ok(metadata) = entry.metadata() else { continue };
+            let is_dir = metadata.is_dir();
+            if !is_dir && !metadata.is_file() {
+                continue;
+            }
+            entries.push(CreateEntry {
+                name: name.to_owned(),
+                path: join_relative(&relative, name),
+                kind: if is_dir { "dir" } else { "file" }.to_owned(),
+                size: if is_dir { 0 } else { metadata.len() },
+            });
+        }
+        entries.sort_by(|left, right| {
+            right
+                .kind
+                .cmp(&left.kind)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        Ok(CreateBrowser {
+            display_path: self.display_path(&relative),
+            parent: if relative.is_empty() {
+                None
+            } else {
+                Some(parent_relative(&relative))
+            },
+            path: relative,
+            entries,
+        })
+    }
+
+    /// Resolves one selected file or folder inside the download root. Unlike
+    /// `resolve_relative` this accepts regular files as well as directories.
+    pub fn resolve_entry(&self, relative: &str) -> Result<PathBuf, String> {
+        let relative = normalize_relative(relative)?;
+        if relative.is_empty() {
+            return Err("Vælg en fil eller mappe først.".to_owned());
+        }
+        let base = fs::canonicalize(&self.base).map_err(|err| {
+            format!("Downloadroden {} kan ikke læses: {err}", self.base.display())
+        })?;
+        let candidate = self.base.join(Path::new(&relative));
+        let canonical = fs::canonicalize(&candidate)
+            .map_err(|_| format!("Stien \"{relative}\" findes ikke."))?;
+        if !canonical.starts_with(&base) {
+            return Err("Stien ligger uden for downloadroden.".to_owned());
+        }
+        Ok(canonical)
     }
 
     pub fn default_relative(&self) -> Result<String, String> {

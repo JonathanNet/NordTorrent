@@ -1407,7 +1407,7 @@ h3 {
 .torrent-head,
 .torrent-row {
   display: grid;
-  grid-template-columns: minmax(230px, 2.1fr) 116px 100px minmax(150px, 1.35fr) 112px 122px;
+  grid-template-columns: 34px minmax(200px, 2fr) 110px 92px minmax(140px, 1.3fr) 108px 116px;
   align-items: center;
   gap: 16px;
 }
@@ -4511,4 +4511,85 @@ a:focus:not(:focus-visible) {
 
 .sort-button[data-dir="desc"] .sort-arrow::before {
   content: "▼";
+}
+
+
+/* Bulk selection */
+
+.row-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.row-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--lime);
+  cursor: pointer;
+}
+
+.torrent-head .row-check {
+  justify-self: start;
+}
+
+.torrent-row.is-selected {
+  border-color: rgba(198, 244, 92, 0.4);
+  background: rgba(198, 244, 92, 0.05);
+}
+
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(198, 244, 92, 0.24);
+  border-radius: 10px;
+  background: rgba(198, 244, 92, 0.06);
+}
+
+.bulk-count {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 880px) {
+  .row-check {
+    display: none;
+  }
+}
+
+
+/* Create torrent */
+
+.modal-wide {
+  max-width: 640px;
+  width: min(640px, calc(100vw - 32px));
+}
+
+.create-link {
+  margin-right: 8px;
+}
+
+.toggle-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0;
 }

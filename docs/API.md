@@ -40,7 +40,7 @@ The token is valid for `expires_in` seconds (30 days by default). Changing the p
 ```json
 {
   "setup_required": false,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "server_time": "2026-11-14T12:00:00+00:00",
   "api_version": 1,
   "features": ["download-browser", "network-status", "theme-language", "url-routing", "torrent-details", "sessions", "private-trackers", "tracker-completed", "stats-persistence", "torrent-subfolder", "monthly-stats", "thumbnails", "move-torrent", "extension-api", "speed-limits", "seeding-limits", "dht-toggle", "rss", "2fa", "labels", "totp-proxy-detect"]
@@ -389,6 +389,82 @@ Private torrents use the announce URLs embedded in the torrent. Private info has
 - `folder`: optional relative path from `/download-browser`
 - `label`: optional label name
 
+#### `GET /torrents/create/browse?path=&q=` (admin)
+
+Lists files and folders under the download root for the torrent creator. `path` is a relative path from a previous response; `q` filters names in the current folder. Dotfiles are hidden.
+
+```json
+{
+  "path": "Movies",
+  "display_path": "/downloads/Movies",
+  "parent": "",
+  "entries": [
+    { "name": "Sintel (2010) 1080p.mp4", "path": "Movies/Sintel (2010) 1080p.mp4", "kind": "file", "size": 86008 }
+  ]
+}
+```
+
+#### `POST /torrents/create` (admin)
+
+Creates a v1 `.torrent` from a file or folder inside the download root.
+
+```json
+{
+  "path": "Movies/Sintel (2010) 1080p.mp4",
+  "name": null,
+  "piece_length": null,
+  "private": true,
+  "ignore_dotfiles": true,
+  "start_seeding": false,
+  "trackers": ["udp://tracker.example:6969/announce"],
+  "web_seeds": ["https://example.com/files/"],
+  "comment": "optional",
+  "source": "NORDTEST"
+}
+```
+
+- `piece_length` is optional; `null` picks a size aiming for about 2000 pieces. Manual values must be a power of two between 16 KB and 16 MB.
+- `private` adds `private=1` to the info dict and should be used for private trackers.
+- `start_seeding` adds the new torrent to the session with the existing files, so it verifies and seeds immediately.
+
+Response:
+
+```json
+{
+  "name": "Sintel (2010) 1080p.mp4",
+  "info_hash": "62c5631877782187691d4f51a6fc710ce6e6c7db",
+  "size": 86008,
+  "piece_length": 16384,
+  "piece_count": 6,
+  "torrent": "<base64 of the .torrent file>",
+  "added": false
+}
+```
+
+#### `POST /torrents/bulk-delete` (admin)
+
+Deletes several torrents in one call. `ids` accepts numeric ids or 40-character info hashes, up to 500 per request.
+
+```json
+{
+  "ids": ["1", "2", "cab507494d02ebb1178b38f2e9d7be299c86b862"],
+  "delete_files": false
+}
+```
+
+Response:
+
+```json
+{
+  "deleted": 2,
+  "failed": [
+    { "id": "3", "error": "Torrentet kunne ikke fjernes." }
+  ]
+}
+```
+
+With `delete_files: false` the torrents are forgotten and the files stay on disk. With `true` the files are deleted as well. The web panel uses this endpoint for the multi-select delete dialog.
+
 #### `POST /torrents/{id}/pause` (admin)
 
 #### `POST /torrents/{id}/resume` (admin)
@@ -632,7 +708,7 @@ Fetches the feed immediately and returns the updated feed. The server checks act
 
 ```json
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "uptime_seconds": 3600,
   "server_time": "2026-11-14T13:00:00+00:00",
   "torrents": { "torrents": [], "totals": { "...": "..." } },

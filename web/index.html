@@ -265,7 +265,18 @@
             </div>
 
             <div id="torrent-table" class="torrent-table" hidden>
+              <div id="bulk-bar" class="bulk-bar" hidden>
+                <span id="bulk-count" class="bulk-count">0 valgt</span>
+                <div class="bulk-actions">
+                  <button id="bulk-pause" class="btn btn-ghost btn-compact" type="button">Pause</button>
+                  <button id="bulk-resume" class="btn btn-ghost btn-compact" type="button">Genoptag</button>
+                  <button id="bulk-delete" class="btn btn-danger btn-compact" type="button">Slet</button>
+                  <button id="bulk-clear" class="btn btn-ghost btn-compact" type="button">Ryd valg</button>
+                </div>
+              </div>
+
               <div class="torrent-head">
+                <label class="row-check"><input id="select-all" type="checkbox" aria-label="Vælg alle" /></label>
                 <button class="sort-button" type="button" data-sort="name"><span>Navn</span><span class="sort-arrow" aria-hidden="true"></span></button>
                 <button class="sort-button" type="button" data-sort="status"><span>Status</span><span class="sort-arrow" aria-hidden="true"></span></button>
                 <button class="sort-button" type="button" data-sort="size"><span>Størrelse</span><span class="sort-arrow" aria-hidden="true"></span></button>
@@ -692,6 +703,7 @@
             <p class="eyebrow" id="add-eyebrow">NY DOWNLOAD</p>
             <h2 id="add-title">Tilføj torrent</h2>
           </div>
+          <button id="open-create" class="btn btn-ghost btn-compact create-link" type="button">Opret torrent</button>
           <button class="icon-btn" data-close="add-modal" aria-label="Luk">
             <svg class="icon"><use href="#i-x"></use></svg>
           </button>
@@ -880,6 +892,111 @@
           <button id="label-submit" class="btn btn-primary" type="submit">Opret label</button>
         </div>
       </form>
+    </div>
+
+    <div id="create-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="create-title" hidden>
+      <div class="modal-backdrop" data-close="create-modal"></div>
+      <div class="modal-card modal-wide stack">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">OPRET</p>
+            <h2 id="create-title">Opret torrent</h2>
+          </div>
+          <button class="icon-btn" data-close="create-modal" aria-label="Luk">
+            <svg class="icon"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+
+        <div class="field">
+          <span>Fil eller mappe</span>
+          <div class="folder-picker-row">
+            <input id="create-path-display" class="folder-display" type="text" readonly value="/downloads/" aria-label="Valgt sti" />
+            <button id="create-browse" class="btn btn-ghost btn-compact" type="button">Gennemse</button>
+          </div>
+          <input id="create-path" type="hidden" value="" />
+        </div>
+
+        <div id="create-browser" class="folder-browser" hidden>
+          <div class="folder-browser-head">
+            <div class="folder-search">
+              <svg class="icon"><use href="#i-search"></use></svg>
+              <input id="create-search" type="search" placeholder="Søg i denne mappe…" autocomplete="off" />
+            </div>
+            <button id="create-browser-close" class="icon-btn" type="button" aria-label="Luk">
+              <svg class="icon"><use href="#i-x"></use></svg>
+            </button>
+          </div>
+          <div id="create-breadcrumbs" class="folder-breadcrumbs"></div>
+          <div id="create-entries" class="folder-entries"></div>
+          <div class="folder-browser-foot">
+            <span id="create-current" class="folder-current">/downloads/</span>
+            <button id="create-select-folder" class="btn btn-primary btn-compact" type="button">Vælg denne mappe</button>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label class="field"><span>Navn (valgfrit)</span><input id="create-name" type="text" maxlength="200" autocomplete="off" /></label>
+          <label class="field"><span>Stykkestørrelse</span>
+            <select id="create-piece">
+              <option value="0">Auto</option>
+              <option value="16384">16 KB</option>
+              <option value="32768">32 KB</option>
+              <option value="65536">64 KB</option>
+              <option value="131072">128 KB</option>
+              <option value="262144">256 KB</option>
+              <option value="524288">512 KB</option>
+              <option value="1048576">1 MB</option>
+              <option value="2097152">2 MB</option>
+              <option value="4194304">4 MB</option>
+              <option value="8388608">8 MB</option>
+              <option value="16777216">16 MB</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="toggle-stack">
+          <label class="toggle-row"><input id="create-private" type="checkbox" /><span class="toggle"></span><span>Private torrent (ingen DHT-annoncering)</span></label>
+          <label class="toggle-row"><input id="create-ignore-dotfiles" type="checkbox" checked /><span class="toggle"></span><span>Ignorér dotfiler</span></label>
+          <label class="toggle-row"><input id="create-start-seeding" type="checkbox" /><span class="toggle"></span><span>Start seeding med det samme</span></label>
+        </div>
+
+        <label class="field"><span>Trackere (én pr. linje)</span><textarea id="create-trackers" rows="3" spellcheck="false" placeholder="udp://tracker.example:6969/announce"></textarea></label>
+        <label class="field"><span>Web seeds (én pr. linje)</span><textarea id="create-webseeds" rows="2" spellcheck="false" placeholder="https://example.com/files/"></textarea></label>
+        <div class="field-row">
+          <label class="field"><span>Kommentar</span><input id="create-comment" type="text" maxlength="500" /></label>
+          <label class="field"><span>Kilde</span><input id="create-source" type="text" maxlength="200" placeholder="fx NORDTORRENT" /></label>
+        </div>
+
+        <p id="create-status" class="form-hint"></p>
+        <p id="create-error" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="create-modal">Annuller</button>
+          <button id="create-submit" type="button" class="btn btn-primary">Opret torrent</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="bulk-delete-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="bulk-delete-title" hidden>
+      <div class="modal-backdrop" data-close="bulk-delete-modal"></div>
+      <div class="modal-card modal-small stack">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">SLET</p>
+            <h2 id="bulk-delete-title">Slet torrents?</h2>
+          </div>
+          <button class="icon-btn" type="button" data-close="bulk-delete-modal" aria-label="Luk">
+            <svg class="icon"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+        <p id="bulk-delete-text" class="muted"></p>
+        <p class="form-hint">Vælg om filerne på disken også skal slettes.</p>
+        <p id="bulk-delete-error" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="bulk-delete-modal">Annuller</button>
+          <button id="bulk-delete-keep" type="button" class="btn btn-ghost">Behold data</button>
+          <button id="bulk-delete-all" type="button" class="btn btn-danger">Slet torrent + data</button>
+        </div>
+      </div>
     </div>
 
     <div id="rss-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="rss-title" hidden>

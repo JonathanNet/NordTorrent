@@ -27,6 +27,8 @@ Inspirationen er rtorrent/rutorrent, men overfladen er gjort mere nutidig: mørk
 ## Funktioner
 
 - **Torrentmotor**: `librqbit` med DHT, trackers, fastresume og session-persistens.
+- **Opret torrent**: byg en `.torrent` fra en fil eller mappe på serveren med stykkestørrelse, private-flag, dotfil-filter, trackere, web seeds, kommentar og kilde. Kan starte seeding med det samme.
+- **Multi-select sletning**: markér flere torrents og pause, genoptag eller slet dem samlet. Ved sletning vælger du om filerne skal beholdes eller slettes med, som i ruTorrent.
 - **Sorterbare kolonner**: klik på Navn, Status, Størrelse, Fremskridt eller Hastighed i torrent-tabellen for at sortere; klik igen for omvendt rækkefølge. Valget huskes pr. browser.
 - **Webpanel**: tilføj magnet-links eller `.torrent`-filer, søg, filtrér, pause/genoptag, vælg filer, slet med eller uden filer.
 - **Flere downloadmapper**: mounts under `/downloads` vises automatisk ved navn (fx `series2`, `gamle_serier`). Du kan gennemse og søge i undermapper som i rutorrent og vælge den endelige sti, når du tilføjer en torrent.

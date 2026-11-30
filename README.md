@@ -30,6 +30,8 @@ Think of it as a headless replacement for rTorrent/ruTorrent: same idea, but wit
 ## Features
 
 - **Torrent engine**: `librqbit` with DHT, trackers, fast resume and session persistence.
+- **Create torrent**: build a `.torrent` from a file or folder on the server, with piece size, private flag, dotfile filtering, trackers, web seeds, comment and source. Optionally start seeding right away.
+- **Multi-select delete**: tick several torrents and pause, resume or delete them together. Deleting asks whether to keep the files or remove them too, like ruTorrent.
 - **Sortable columns**: click Name, Status, Size, Progress or Speed in the torrent table to sort; click again to reverse. The choice is remembered per browser.
 - **Web panel**: add magnet links or `.torrent` files, search, filter, pause/resume, pick files and delete with or without data.
 - **Multiple download folders**: mounted folders under `/downloads` are discovered automatically by name (for example `series2`, `old_shows`). Browse and search subfolders rutorrent-style and choose the exact destination when adding a torrent.

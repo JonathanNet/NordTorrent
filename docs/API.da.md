@@ -40,7 +40,7 @@ Tokenet er gyldigt i `expires_in` sekunder (standard 30 dage). Et password-skift
 ```json
 {
   "setup_required": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "server_time": "2026-11-14T12:00:00+00:00",
   "api_version": 1,
   "features": ["download-browser", "network-status", "theme-language", "url-routing", "torrent-details", "sessions", "private-trackers", "tracker-completed", "stats-persistence", "torrent-subfolder", "monthly-stats", "thumbnails", "move-torrent", "extension-api", "speed-limits", "seeding-limits", "dht-toggle", "rss", "2fa", "labels", "totp-proxy-detect"]
@@ -391,6 +391,82 @@ Private torrents bruger alle announce-URL'er fra torrentens tracker-liste. Priva
 - `paused`: valgfri `"true"`/`"false"`
 - `folder`: valgfri relativ sti fra `/download-browser`
 
+#### `GET /torrents/create/browse?path=&q=` (admin)
+
+Viser filer og mapper under downloadroden til torrent-oprettelse. `path` er en relativ sti fra et tidligere svar; `q` filtrerer navne i den aktuelle mappe. Dotfiler skjules.
+
+```json
+{
+  "path": "Movies",
+  "display_path": "/downloads/Movies",
+  "parent": "",
+  "entries": [
+    { "name": "Sintel (2010) 1080p.mp4", "path": "Movies/Sintel (2010) 1080p.mp4", "kind": "file", "size": 86008 }
+  ]
+}
+```
+
+#### `POST /torrents/create` (admin)
+
+Opretter en v1-`.torrent` fra en fil eller mappe i downloadroden.
+
+```json
+{
+  "path": "Movies/Sintel (2010) 1080p.mp4",
+  "name": null,
+  "piece_length": null,
+  "private": true,
+  "ignore_dotfiles": true,
+  "start_seeding": false,
+  "trackers": ["udp://tracker.example:6969/announce"],
+  "web_seeds": ["https://example.com/files/"],
+  "comment": "valgfri",
+  "source": "NORDTEST"
+}
+```
+
+- `piece_length` er valgfri; `null` vælger en størrelse, der sigter mod ca. 2000 stykker. Manuelle værdier skal være en potens af 2 mellem 16 KB og 16 MB.
+- `private` sætter `private=1` i info-dict'en og bør bruges til private trackere.
+- `start_seeding` tilføjer torrenten til sessionen med de eksisterende filer, så den verificeres og seedes med det samme.
+
+Svar:
+
+```json
+{
+  "name": "Sintel (2010) 1080p.mp4",
+  "info_hash": "62c5631877782187691d4f51a6fc710ce6e6c7db",
+  "size": 86008,
+  "piece_length": 16384,
+  "piece_count": 6,
+  "torrent": "<base64 af .torrent-filen>",
+  "added": false
+}
+```
+
+#### `POST /torrents/bulk-delete` (admin)
+
+Sletter flere torrents i ét kald. `ids` accepterer numeriske id'er eller 40-tegns info-hashes, max 500 pr. kald.
+
+```json
+{
+  "ids": ["1", "2", "cab507494d02ebb1178b38f2e9d7be299c86b862"],
+  "delete_files": false
+}
+```
+
+Svar:
+
+```json
+{
+  "deleted": 2,
+  "failed": [
+    { "id": "3", "error": "Torrentet kunne ikke fjernes." }
+  ]
+}
+```
+
+Med `delete_files: false` glemmes torrents, og filerne bliver på disken. Med `true` slettes filerne også. Webpanelet bruger endpointet til multi-select-sletning.
+
 #### `POST /torrents/{id}/pause` (admin)
 
 #### `POST /torrents/{id}/resume` (admin)
@@ -643,7 +719,7 @@ aktive feeds automatisk hvert 15. minut.
 
 ```json
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "uptime_seconds": 3600,
   "server_time": "2026-11-14T13:00:00+00:00",
   "torrents": { "torrents": [], "totals": { "...": "..." } },

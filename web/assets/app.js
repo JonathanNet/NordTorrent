@@ -57,6 +57,11 @@ const state = {
   labelColors: {},
   labelFilter: "",
   sort: { key: "", dir: "asc" },
+  selected: new Set(),
+  createPath: "",
+  createDisplay: "/downloads",
+  createParent: null,
+  createEntries: [],
   rssFolderBrowser: {
     currentPath: "",
     currentDisplay: "/downloads",
@@ -1305,9 +1310,111 @@ function filteredTorrents() {
   });
 }
 
+function selectedTorrents() {
+  return state.torrents.filter((torrent) => state.selected.has(String(torrent.id)));
+}
+
+function pruneSelection() {
+  const ids = new Set(state.torrents.map((torrent) => String(torrent.id)));
+  for (const id of [...state.selected]) {
+    if (!ids.has(id)) state.selected.delete(id);
+  }
+}
+
+function toggleTorrentSelection(id, on) {
+  const key = String(id);
+  if (on) state.selected.add(key);
+  else state.selected.delete(key);
+  updateBulkBar();
+}
+
+function clearSelection() {
+  state.selected.clear();
+  renderTorrents();
+}
+
+function updateBulkBar() {
+  const bar = $("#bulk-bar");
+  if (!bar) return;
+  const count = state.selected.size;
+  bar.hidden = count === 0;
+  $("#bulk-count").textContent = t("{count} valgt", { count });
+  const all = $("#select-all");
+  if (all) {
+    const visible = filteredTorrents();
+    const selectedVisible = visible.filter((torrent) => state.selected.has(String(torrent.id))).length;
+    all.checked = visible.length > 0 && selectedVisible === visible.length;
+    all.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+  }
+}
+
+async function bulkTorrentAction(action) {
+  const torrents = selectedTorrents();
+  if (!torrents.length) return;
+  for (const torrent of torrents) {
+    try {
+      await api(`/torrents/${torrent.id}/${action}`, { method: "POST" });
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+  state.selected.clear();
+  await refreshTorrents();
+  toast(t(action === "pause" ? "Torrents sat på pause." : "Torrents genoptaget."), "success");
+}
+
+function openBulkDelete() {
+  const count = state.selected.size;
+  if (!count) return;
+  $("#bulk-delete-error").hidden = true;
+  $("#bulk-delete-title").textContent = t(count === 1 ? "Slet torrent?" : "Slet torrents?");
+  $("#bulk-delete-text").textContent = t(
+    count === 1
+      ? "Du er ved at slette {count} torrent. Vælg om filen også skal slettes."
+      : "Du er ved at slette {count} torrents. Vælg om filerne også skal slettes.",
+    { count }
+  );
+  openModal("bulk-delete-modal");
+}
+
+async function confirmBulkDelete(deleteFiles) {
+  const ids = [...state.selected];
+  if (!ids.length) return;
+  const error = $("#bulk-delete-error");
+  const button = deleteFiles ? $("#bulk-delete-all") : $("#bulk-delete-keep");
+  error.hidden = true;
+  setButtonLoading(button, true);
+  try {
+    const result = await api("/torrents/bulk-delete", {
+      method: "POST",
+      json: { ids, delete_files: deleteFiles },
+    });
+    closeModal("bulk-delete-modal");
+    state.selected.clear();
+    await refreshTorrents();
+    await refreshLibrary().catch(() => {});
+    const failed = Array.isArray(result?.failed) ? result.failed.length : 0;
+    if (failed) {
+      toast(t("{count} torrents slettet, {failed} fejlede.", { count: result.deleted, failed }), "error");
+    } else {
+      toast(
+        t(deleteFiles ? "Torrents og data slettet." : "Torrents fjernet, data beholdt."),
+        "success"
+      );
+    }
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+  } finally {
+    setButtonLoading(button, false);
+  }
+}
+
 function renderTorrents() {
   const torrents = sortTorrents(filteredTorrents());
+  pruneSelection();
   applySortIndicator();
+  updateBulkBar();
   renderLabels();
   $("#torrent-count").textContent = String(torrents.length);
   const empty = $("#torrent-empty");
@@ -1351,10 +1458,25 @@ function renderTorrents() {
 
 function torrentRow(torrent) {
   const row = el("div", "torrent-row");
+  if (state.selected.has(String(torrent.id))) row.classList.add("is-selected");
   row.tabIndex = 0;
   row.setAttribute("role", "button");
   row.setAttribute("aria-label", `Åbn ${torrent.name}`);
   row.addEventListener("click", () => openDetail(torrent.id));
+  const check = el("label", "row-check");
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = state.selected.has(String(torrent.id));
+  checkbox.setAttribute("aria-label", t("Vælg {name}", { name: torrent.name || "" }));
+  checkbox.addEventListener("click", (event) => event.stopPropagation());
+  checkbox.addEventListener("change", () => {
+    toggleTorrentSelection(torrent.id, checkbox.checked);
+    row.classList.toggle("is-selected", checkbox.checked);
+  });
+  check.appendChild(checkbox);
+  check.addEventListener("click", (event) => event.stopPropagation());
+  row.appendChild(check);
+
   row.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -1962,6 +2084,135 @@ function closePlayer() {
   video.load();
   $("#player-modal").hidden = true;
   document.body.classList.remove("no-scroll");
+}
+
+/* Create torrent */
+
+function openCreateModal() {
+  closeModal("add-modal");
+  $("#create-name").value = "";
+  $("#create-piece").value = "0";
+  $("#create-private").checked = false;
+  $("#create-ignore-dotfiles").checked = true;
+  $("#create-start-seeding").checked = false;
+  $("#create-trackers").value = "";
+  $("#create-webseeds").value = "";
+  $("#create-comment").value = "";
+  $("#create-source").value = "";
+  $("#create-error").hidden = true;
+  $("#create-status").textContent = "";
+  $("#create-path").value = "";
+  $("#create-path-display").value = "/downloads/";
+  $("#create-browser").hidden = true;
+  openModal("create-modal");
+}
+
+function openCreateBrowser() {
+  $("#create-browser").hidden = false;
+  loadCreateBrowse("");
+}
+
+async function loadCreateBrowse(path) {
+  const query = $("#create-search").value.trim();
+  try {
+    const data = await api(
+      `/torrents/create/browse?path=${encodeURIComponent(path || "")}&q=${encodeURIComponent(query)}`
+    );
+    state.createPath = data.path || "";
+    state.createDisplay = data.display_path || "/downloads";
+    state.createParent = data.parent;
+    state.createEntries = Array.isArray(data.entries) ? data.entries : [];
+    $("#create-current").textContent = `${state.createDisplay}/`;
+    renderCreateEntries();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function renderCreateEntries() {
+  const host = $("#create-entries");
+  const fragment = document.createDocumentFragment();
+  if (!state.createEntries.length) {
+    fragment.appendChild(el("p", "empty", t("Ingen filer eller mapper her.")));
+  }
+  for (const entry of state.createEntries) {
+    const row = el("button", "folder-entry");
+    row.type = "button";
+    row.append(
+      el("span", "folder-icon", entry.kind === "dir" ? "▸" : "•"),
+      el("span", "", entry.name),
+      el("span", "label-count", entry.kind === "dir" ? t("Mappe") : formatBytes(entry.size))
+    );
+    row.addEventListener("click", () => {
+      if (entry.kind === "dir") {
+        loadCreateBrowse(entry.path);
+      } else {
+        selectCreatePath(entry.path, `${state.createDisplay}/${entry.name}`);
+      }
+    });
+    fragment.appendChild(row);
+  }
+  host.replaceChildren(fragment);
+}
+
+function selectCreatePath(path, display) {
+  $("#create-path").value = path;
+  $("#create-path-display").value = `${display.replace(/\/+$/, "")}/`;
+  $("#create-browser").hidden = true;
+  $("#create-status").textContent = t("Valgt: {path}", { path: display });
+}
+
+async function submitCreateTorrent() {
+  const path = $("#create-path").value;
+  const error = $("#create-error");
+  error.hidden = true;
+  if (!path) {
+    error.textContent = t("Vælg en fil eller mappe først.");
+    error.hidden = false;
+    return;
+  }
+  const button = $("#create-submit");
+  const status = $("#create-status");
+  setButtonLoading(button, true);
+  status.textContent = t("Bygger torrent…");
+  try {
+    const result = await api("/torrents/create", {
+      method: "POST",
+      json: {
+        path,
+        name: $("#create-name").value.trim() || null,
+        piece_length: Number($("#create-piece").value) || null,
+        private: $("#create-private").checked,
+        ignore_dotfiles: $("#create-ignore-dotfiles").checked,
+        start_seeding: $("#create-start-seeding").checked,
+        trackers: $("#create-trackers").value.split(/\r?\n/),
+        web_seeds: $("#create-webseeds").value.split(/\r?\n/),
+        comment: $("#create-comment").value.trim() || null,
+        source: $("#create-source").value.trim() || null,
+      },
+    });
+    const bytes = Uint8Array.from(atob(result.torrent), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/x-bittorrent" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${result.name}.torrent`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    closeModal("create-modal");
+    if (result.added) await refreshTorrents();
+    toast(
+      t(result.added ? "Torrenten er oprettet og seedes nu." : "Torrenten er oprettet."),
+      "success"
+    );
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+    status.textContent = "";
+  } finally {
+    setButtonLoading(button, false);
+  }
 }
 
 /* Labels */
@@ -3129,6 +3380,21 @@ function bindGlobalEvents() {
   $("#speed-upload-enabled").addEventListener("change", updateSpeedRows);
   $("#seeding-save").addEventListener("click", saveSeedingSettings);
   $("#seeding-keep").addEventListener("change", updateSeedingRows);
+  $("#select-all").addEventListener("change", (event) => {
+    const visible = filteredTorrents();
+    for (const torrent of visible) {
+      if (event.target.checked) state.selected.add(String(torrent.id));
+      else state.selected.delete(String(torrent.id));
+    }
+    renderTorrents();
+  });
+  $("#bulk-clear").addEventListener("click", clearSelection);
+  $("#bulk-pause").addEventListener("click", () => bulkTorrentAction("pause"));
+  $("#bulk-resume").addEventListener("click", () => bulkTorrentAction("resume"));
+  $("#bulk-delete").addEventListener("click", openBulkDelete);
+  $("#bulk-delete-keep").addEventListener("click", () => confirmBulkDelete(false));
+  $("#bulk-delete-all").addEventListener("click", () => confirmBulkDelete(true));
+
   for (const button of document.querySelectorAll(".sort-button")) {
     button.addEventListener("click", () => setSort(button.dataset.sort));
   }
@@ -3156,6 +3422,21 @@ function bindGlobalEvents() {
       syncPreferences();
     });
   }
+
+  $("#open-create").addEventListener("click", openCreateModal);
+  $("#create-browse").addEventListener("click", openCreateBrowser);
+  $("#create-browser-close").addEventListener("click", () => {
+    $("#create-browser").hidden = true;
+  });
+  $("#create-search").addEventListener("input", () => loadCreateBrowse(state.createPath));
+  $("#create-select-folder").addEventListener("click", () => {
+    if (!state.createPath) {
+      toast(t("Vælg en undermappe først."), "error");
+      return;
+    }
+    selectCreatePath(state.createPath, state.createDisplay);
+  });
+  $("#create-submit").addEventListener("click", submitCreateTorrent);
 
   for (const button of $$("#add-btn, [data-action='open-add']")) {
     button.addEventListener("click", openAddModal);

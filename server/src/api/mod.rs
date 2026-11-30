@@ -24,6 +24,8 @@ use crate::{
     auth::{origin_allowed, validate_password, AuthUser, PublicUser, Role, TotpSetup},
     discovery::DhtSettings,
     downloads::{DownloadBrowser, DownloadFolder},
+    create_torrent::{self, CreateTorrentRequest, CreatedTorrent},
+    downloads::CreateBrowser,
     error::AppError,
     i2p::{self, I2pSettings},
     labels::LabelsView,
@@ -65,6 +67,8 @@ pub const FEATURES: &[&str] = &[
     "2fa",
     "labels",
     "label-colors",
+    "bulk-delete",
+    "create-torrent",
     "i2p",
     "totp-proxy-detect",
 ];
@@ -118,6 +122,15 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/rss/{id}/check", post(check_rss))
         .route("/api/v1/torrents", get(list_torrents).post(add_torrent))
+        .route(
+            "/api/v1/torrents/create/browse",
+            get(create_torrent_browse),
+        )
+        .route("/api/v1/torrents/create", post(create_torrent))
+        .route(
+            "/api/v1/torrents/bulk-delete",
+            post(bulk_delete_torrents),
+        )
         .route(
             "/api/v1/torrents/{id}",
             get(torrent_detail).delete(remove_torrent),
@@ -737,10 +750,21 @@ async fn remove_torrent(
 ) -> Result<Json<serde_json::Value>, AppError> {
     user.require_admin()?;
     let id = torrents::parse_torrent_id(&id)?;
+    delete_one(&state, id, query.delete_files).await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// Removes one torrent, either keeping the files (`forget`) or deleting them
+/// (`delete`). Shared by the single and bulk delete endpoints.
+async fn delete_one(
+    state: &AppState,
+    id: librqbit::api::TorrentIdOrHash,
+    delete_files: bool,
+) -> Result<(), AppError> {
     if let Ok(details) = state.api.api_torrent_details(id) {
         state.labels.forget(&details.info_hash);
     }
-    if query.delete_files {
+    if delete_files {
         state
             .api
             .api_torrent_action_delete(id)
@@ -759,7 +783,118 @@ async fn remove_torrent(
                 AppError::bad_request("Torrentet kunne ikke fjernes.")
             })?;
     }
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct CreateBrowseQuery {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    q: Option<String>,
+}
+
+async fn create_torrent_browse(
+    State(state): State<AppState>,
+    user: AuthUser,
+    axum::extract::Query(query): axum::extract::Query<CreateBrowseQuery>,
+) -> Result<Json<CreateBrowser>, AppError> {
+    user.require_admin()?;
+    state
+        .downloads
+        .browse_entries(query.path.as_deref(), query.q.as_deref())
+        .map(Json)
+        .map_err(AppError::bad_request)
+}
+
+async fn create_torrent(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(request): Json<CreateTorrentRequest>,
+) -> Result<Json<CreatedTorrent>, AppError> {
+    user.require_admin()?;
+    let mut created = create_torrent::create_torrent(&request, &state.downloads)
+        .map_err(AppError::bad_request)?;
+    if request.start_seeding {
+        let bytes = data_encoding::BASE64
+            .decode(created.torrent.as_bytes())
+            .map_err(|_| AppError::bad_request("Torrentfilen kunne ikke læses."))?;
+        let folder = create_torrent::seeding_folder(&request, &state.downloads)
+            .map_err(AppError::bad_request)?;
+        state
+            .api
+            .api_add_torrent(
+                librqbit::AddTorrent::from_bytes(bytes::Bytes::from(bytes)),
+                Some(librqbit::AddTorrentOptions {
+                    paused: false,
+                    // The files already exist: allow librqbit to verify them
+                    // instead of refusing to write over the existing data.
+                    overwrite: true,
+                    output_folder: Some(folder.to_string_lossy().into_owned()),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map_err(|err| {
+                tracing::debug!("could not seed created torrent: {err:#}");
+                AppError::bad_request("Torrenten blev oprettet, men kunne ikke startes.")
+            })?;
+        created.added = true;
+    }
+    Ok(Json(created))
+}
+
+#[derive(Deserialize)]
+struct BulkDeleteRequest {
+    ids: Vec<String>,
+    #[serde(default)]
+    delete_files: bool,
+}
+
+#[derive(Serialize)]
+struct BulkDeleteFailure {
+    id: String,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct BulkDeleteResponse {
+    deleted: usize,
+    failed: Vec<BulkDeleteFailure>,
+}
+
+async fn bulk_delete_torrents(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(request): Json<BulkDeleteRequest>,
+) -> Result<Json<BulkDeleteResponse>, AppError> {
+    user.require_admin()?;
+    if request.ids.is_empty() {
+        return Err(AppError::bad_request("Vælg mindst ét torrent."));
+    }
+    if request.ids.len() > 500 {
+        return Err(AppError::bad_request("Maks 500 torrents ad gangen."));
+    }
+
+    let mut deleted = 0usize;
+    let mut failed = Vec::new();
+    for raw in request.ids {
+        match torrents::parse_torrent_id(&raw) {
+            Ok(id) => match delete_one(&state, id, request.delete_files).await {
+                Ok(()) => deleted += 1,
+                Err(err) => failed.push(BulkDeleteFailure {
+                    id: raw,
+                    error: err.to_string(),
+                }),
+            },
+            Err(err) => failed.push(BulkDeleteFailure {
+                id: raw,
+                error: err.to_string(),
+            }),
+        }
+    }
+
+    Ok(Json(BulkDeleteResponse { deleted, failed }))
 }
 
 #[derive(Deserialize)]
